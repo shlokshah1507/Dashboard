@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>DISCIPLINE DASHBOARD: SUPREME v10.0</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 1. AUTHENTICATION VIEW -->
+<div id="auth-view" class="auth-container">
+    <div class="card auth-card">
+        <div class="auth-header">
+            <h1>SUPREME ACCESS</h1>
+            <p style="color:var(--text-secondary); font-size:14px; opacity:0.7;">Initialize your synchronization protocol</p>
+        </div>
+
+        <div class="auth-toggle">
+            <button id="toggleLogin" class="active">LOGIN</button>
+            <button id="toggleSignup">CREATE ACCOUNT</button>
+        </div>
+
+        <!-- Login Form -->
+        <div id="loginForm">
+            <input type="email" id="lEmail" placeholder="Access Email">
+            <input type="password" id="lPass" placeholder="Security Code">
+            <div style="text-align:right; margin: 4px 0 8px 0;">
+                <span id="forgotPasswordBtn" style="font-size:12px; color:var(--acc); cursor:pointer; opacity:0.85; transition: opacity 0.2s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.85'">Forgot Password?</span>
+            </div>
+            <button class="btn btn-done" style="width:100%; margin-top:4px;" id="loginBtn">LOG IN</button>
+        </div>
+
+        <!-- Signup Form (Hidden by default) -->
+        <div id="signupForm" style="display:none;">
+            <input type="text" id="sUser" placeholder="Protocol Handle (Username)">
+            <input type="email" id="sEmail" placeholder="Sync Email">
+            <input type="password" id="sPass" placeholder="New Security Code">
+            <button class="btn btn-done" style="width:100%; margin-top:10px;" id="signupBtn">INITIATE SYNC</button>
+        </div>
+
+        <hr>
+
+        <!-- Keep me signed in -->
+        <label class="keep-signed-in-label">
+            <input type="checkbox" id="keepSignedIn">
+            Keep me signed in
+        </label>
+
+        <button class="btn google-btn" style="width:100%;" id="googleBtn">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/><path fill="none" d="M0 0h48v48H0z"/></svg>
+            CONTINUE WITH GOOGLE
+        </button>
+
+        <button class="btn btn-reset" style="width:100%; margin-top:10px;" id="guestBtn">CONTINUE AS GUEST</button>
+
+        <p id="authError" style="font-size:12px; margin-top:15px; text-align:center; min-height:1.2em; font-weight:600; transition: color 0.3s;"></p>
+    </div>
+</div>
+
+<!-- 2. TODO VIEW (Original App UI) -->
+<div id="todo-view" style="display: none;">
+
+    <!-- Profile icon: outside nav so nav's mask-image doesn't trap it -->
+    <div class="header-actions">
+        <div id="welcomeGreeting" class="welcome-greeting">Connecting...</div>
+        <div id="profileTrigger" class="profile-trigger">--</div>
+        <div id="profileDropdown" class="profile-dropdown">
+            <div class="dropdown-info">
+                <span id="dropName" class="user-name">Guest Profile</span>
+                <span id="dropEmail" class="user-email">No Account</span>
+            </div>
+            <button id="dashboardBtn" class="dropdown-btn">Data Dashboard (Import/Export)</button>
+            <button id="refreshSyncBtn" class="dropdown-btn">Refresh Sync</button>
+            <button id="switchAccountBtn" class="dropdown-btn">Switch Account</button>
+            <hr style="margin: 5px 0;">
+            <button id="signOutBtn" class="dropdown-btn sign-out">Sign Out</button>
+        </div>
+    </div>
+
+    <nav>
+        <button id="nav-home" class="nav-btn active">Home</button>
+        <button id="nav-tracker" class="nav-btn">Tracker</button>
+        <button id="nav-skills" class="nav-btn">Skills</button>
+        <button id="nav-channels" class="nav-btn">Vault</button>
+        <button id="nav-budget" class="nav-btn">Budget</button>
+        <button id="nav-god" class="nav-btn">God Mode</button>
+    </nav>
+
+    <section id="home" class="active">
+        <!-- Site Intro -->
+        <header class="home-intro card">
+            <h1>DISCIPLINE DASHBOARD</h1>
+            <p>Welcome to your Supreme Command Center. This platform is designed for absolute control over your habits, knowledge, and resources. Use the controls below to manage your data synchronization and section-specific exports.</p>
+        </header>
+
+        <!-- Master Database Control -->
+        <div class="card master-control">
+            <h2>Master Database Control</h2>
+            <div class="control-row">
+                <div class="control-box">
+                    <button id="exportFullBtn" class="btn btn-done">Export FULL System (.json)</button>
+                </div>
+                <div class="control-box">
+                    <label>Restore FULL:</label>
+                    <div class="file-input-wrapper">
+                        <input type="file" id="importFullInput" accept=".json">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sectional Data Ports -->
+        <h2 style="margin: 30px 0 15px 0; padding-left: 10px;">Sectional Data Ports</h2>
+        <div class="sectional-grid">
+            <!-- Tracker -->
+            <div class="card sectional-card">
+                <h3>Tracker</h3>
+                <div class="btn-group-center">
+                    <button class="btn btn-reset sectional-export" data-section="tasks">Exp</button>
+                </div>
+                <div class="file-input-wrapper-mini">
+                    <input type="file" class="sectional-import" data-section="tasks" accept=".json">
+                </div>
+            </div>
+            
+            <!-- Skills -->
+            <div class="card sectional-card">
+                <h3>Skills</h3>
+                <div class="btn-group-center">
+                    <button class="btn btn-reset sectional-export" data-section="skills">Exp</button>
+                </div>
+                <div class="file-input-wrapper-mini">
+                    <input type="file" class="sectional-import" data-section="skills" accept=".json">
+                </div>
+            </div>
+
+            <!-- Vault -->
+            <div class="card sectional-card">
+                <h3>Vault</h3>
+                <div class="btn-group-center">
+                    <button class="btn btn-reset sectional-export" data-section="vault">Exp</button>
+                </div>
+                <div class="file-input-wrapper-mini">
+                    <input type="file" class="sectional-import" data-section="vault" accept=".json">
+                </div>
+            </div>
+
+            <!-- Budget -->
+            <div class="card sectional-card">
+                <h3>Budget</h3>
+                <div class="btn-group-center">
+                    <button class="btn btn-reset sectional-export" data-section="budget">Exp</button>
+                </div>
+                <div class="file-input-wrapper-mini">
+                    <input type="file" class="sectional-import" data-section="budget" accept=".json">
+                </div>
+            </div>
+
+            <!-- God Mode -->
+            <div class="card sectional-card">
+                <h3>God</h3>
+                <div class="btn-group-center">
+                    <button class="btn btn-reset sectional-export" data-section="god">Exp</button>
+                </div>
+                <div class="file-input-wrapper-mini">
+                    <input type="file" class="sectional-import" data-section="god" accept=".json">
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section id="tracker">
+        <h1>Daily Operations</h1>
+        <div class="card">
+            <input id="tIn" placeholder="New Habit Name...">
+            <div class="btn-group">
+                <button id="addTaskBtn" class="btn btn-done">Add Task</button>
+                <button id="resetTasksBtn" class="btn btn-reset">New Day Reset</button>
+            </div>
+        </div>
+        <div id="tActive"></div><hr><h3>Completed Today</h3><div id="tDone"></div>
+    </section>
+
+    <section id="skills">
+        <h1>Skill Acquisition</h1>
+        <div class="card">
+            <input id="skName" placeholder="Skill Title">
+            <textarea id="skNotes" placeholder="Context/Notes"></textarea>
+            <button id="addSkillBtn" class="btn btn-done">Initialize Skill</button>
+        </div>
+        <div id="skActive"></div><hr><h2>Mastered Skills</h2><div id="skDone"></div>
+    </section>
+
+    <section id="channels">
+        <h1>Knowledge Vault</h1>
+        <div class="card">
+            <input id="vtName" placeholder="Topic Title">
+            <textarea id="vtNotes" placeholder="Context/Notes"></textarea>
+            <button id="addVaultBtn" class="btn btn-done">Vault Entry</button>
+        </div>
+        <div id="vtActive"></div><hr><h2>Archived Wisdom</h2><div id="vtDone"></div>
+    </section>
+
+    <section id="budget">
+        <h1>Budget Control</h1>
+        
+        <div class="card" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 15px;">
+            <input type="number" id="bConfigLimit" placeholder="Monthly Limit" style="flex: 1; min-width: 120px; margin: 0; padding: 10px;">
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer;">
+                <input type="checkbox" id="bConfigRoll" style="width: auto; margin: 0; cursor: pointer; transform: scale(1.2);"> Rollover to next month
+            </label>
+            <button id="saveBudgetSettingsBtn" class="btn btn-done" style="margin-left: auto;">Save</button>
+        </div>
+
+        <div class="card">
+            <div class="budget-header">
+                <h2 id="bRem">Remaining: ₹3000</h2>
+                <span id="bPercent">100%</span>
+            </div>
+            <div class="progress-bg">
+                <div id="bBar" class="progress-fill"></div>
+            </div>
+            
+            <input type="number" id="bAmt" placeholder="Enter amount spent">
+            <div class="btn-group">
+                <button id="addExpenseBtn" class="btn btn-done">Add Expense</button>
+                <button id="resetBudgetBtn" class="btn btn-reset">Reset Current Month</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3 style="color: var(--acc);">Current Month History</h3>
+            <div id="bLogs"></div>
+        </div>
+
+        <div class="card">
+            <h3 style="color: var(--acc);">Past Months</h3>
+            <select id="hSelect" class="link-in" style="margin-bottom:10px;">
+                <option value="">-- Select Month --</option>
+            </select>
+            <div id="hDisplay" style="margin-top: 15px;"></div>
+        </div>
+    </section>
+
+    <section id="god">
+        <h1>God Mode</h1>
+        <div class="card">
+            <textarea id="gIn" rows="6" placeholder="Define Principle..."></textarea>
+            <button id="authorizeGodBtn" class="btn btn-done">Authorize</button>
+        </div>
+        <div id="gActive"></div>
+        <hr>
+        <h3>Completed Principles</h3>
+        <div id="gDone"></div>
+    </section>
+</div>
+
+<!-- Application Logic -->
+<script type="module" src="script.js"></script>
+</body>
+</html>
+</body>
+</html>
