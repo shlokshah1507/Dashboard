@@ -32,11 +32,30 @@ let state = {
     bRoll: true,
     god: [],
     godDone: [],
-    lastDate: ""
+    lastDate: "",
+    appTitle: "DISCIPLINE DASHBOARD",
+    confirmPrefs: {
+        skills: true,
+        vault: true,
+        trackerReset: true,
+        budgetReset: true,
+        godDelete: true,
+        linkDelete: true
+    }
 };
 
 let currentUser = null;
 let unsubscribe = null;
+// --- SHUFFLE FLASH HELPER ---
+// Animate the card/row element directly on click — immune to Firestore re-render timing
+const flashElement = (el, dir) => {
+    if (!el) return;
+    const cls = dir < 0 ? 'shuffle-up' : 'shuffle-down';
+    el.classList.remove('shuffle-up', 'shuffle-down');
+    void el.offsetWidth; // Force reflow so animation restarts cleanly
+    el.classList.add(cls);
+    el.addEventListener('animationend', () => el.classList.remove(cls), { once: true });
+};
 
 // --- UI ELEMENTS ---
 const authView = document.getElementById('auth-view');
@@ -147,37 +166,7 @@ const applyPersistence = () => {
     return setPersistence(auth, persist).catch(err => console.error("Persistence error", err));
 };
 
-onAuthStateChanged(auth, (user) => {
-    clearStatus(); // Remove any "Syncing..." status
-    if (user) {
-        currentUser = user;
-        showView('todo-view');
-        navEngine.switch('home', document.getElementById('nav-home'));
-        setupFirestoreSync(user.uid);
-        updateProfileUI(user);
-    } else {
-        currentUser = null;
-        showView('auth-view');
-        // IMPORTANT: Reset state to empty to ensure data isolation (GUEST vs USER)
-        state = {
-            tasks: [],
-            skills: [],
-            skillsDone: [],
-            vault: [],
-            vaultDone: [],
-            budget: {}, 
-            bLimit: {},
-            bRoll: true,
-            god: [],
-            godDone: [],
-            lastDate: ""
-        };
-        renderAll(); // Clear UI of previous user's data
-        if (unsubscribe) unsubscribe();
-        // Clear all file inputs on logout/switch
-        document.querySelectorAll('input[type="file"]').forEach(input => input.value = "");
-    }
-});
+
 
 // --- CLOUD SYNC ---
 const setupFirestoreSync = (uid) => {
@@ -186,6 +175,15 @@ const setupFirestoreSync = (uid) => {
     unsubscribe = onSnapshot(userDocRef, (docSnap) => {
         if (docSnap.exists()) {
             state = { ...state, ...docSnap.data() };
+            
+            // Check for daily reset before rendering
+            trackerEngine.checkDailyReset();
+
+            // Ensure UI shows potentially new app title immediately
+            if (state.appTitle) {
+                const titleEl = document.getElementById('appTitleText');
+                if (titleEl) titleEl.innerText = state.appTitle;
+            }
             renderAll();
         } else {
             saveState();
@@ -212,7 +210,14 @@ const renderAll = () => {
 
 // --- ENGINES ---
 const navEngine = {
-    switch: (id, btn) => {
+    switch: async (id, btn) => {
+        // Feature 4: God Mode Warning
+        if (godModeDirty) {
+            const confirmed = await modalConfirm("Unsaved changes in God Mode will be lost. Proceed anyway?", "godNav");
+            if (!confirmed) return;
+            godModeDirty = false; // Reset flag on confirmed navigation
+        }
+
         document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
         document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
         const target = document.getElementById(id);
@@ -221,6 +226,56 @@ const navEngine = {
         window.scrollTo(0,0);
     }
 };
+
+// --- MODAL ENGINE (Feature 5 & 6) ---
+let modalResolve = null;
+const modalConfirm = (message, prefType) => {
+    // Check granular permission (Feature 6)
+    if (state.confirmPrefs && state.confirmPrefs[prefType] === false) {
+        return Promise.resolve(true);
+    }
+
+    currentPrefType = prefType; // Store for action handler
+    const modal = document.getElementById('customConfirmModal');
+    const msgEl = document.getElementById('modalMessage');
+    const dontAsk = document.getElementById('modalDontAskAgain');
+    
+    msgEl.innerText = message;
+    dontAsk.checked = false;
+    modal.style.display = 'flex';
+
+    return new Promise((resolve) => {
+        modalResolve = resolve;
+    });
+};
+
+const handleModalAction = (success) => {
+    const modal = document.getElementById('customConfirmModal');
+    const dontAsk = document.getElementById('modalDontAskAgain');
+    
+    // Save preference if "Don't ask again" is checked
+    if (success && dontAsk.checked) {
+        // Figure out which preference type we were just dealing with.
+        // We'll pass the prefType to the handler or store it globally.
+        if (currentPrefType) {
+            state.confirmPrefs[currentPrefType] = false;
+            saveState();
+        }
+    }
+
+    modal.style.display = 'none';
+    if (modalResolve) modalResolve(success);
+};
+
+let currentPrefType = null;
+const modalConfirmWrapper = (message, prefType) => {
+    currentPrefType = prefType;
+    return modalConfirm(message, prefType);
+};
+
+// --- NAVIGATION DIRTY FLAG ---
+let godModeDirty = false;
+
 
 const abstractLib = (type) => {
     const list = type === 'sk' ? 'skills' : 'vault';
@@ -239,6 +294,26 @@ const abstractLib = (type) => {
             document.getElementById(nameId).value = ""; document.getElementById(noteId).value = "";
             saveState();
         },
+        editName: (id) => {
+            const view = document.getElementById(`ti-view-${id}`);
+            const edit = document.getElementById(`ti-edit-${id}`);
+            const btn = document.getElementById(`ti-btn-${id}`);
+            if (edit.style.display === "none" || !edit.style.display) {
+                view.style.display = "none";
+                edit.style.display = "inline-block";
+                edit.focus();
+                btn.innerText = "💾";
+            } else {
+                const item = state[list].find(x => x.id === id);
+                if (item && edit.value.trim()) {
+                    item.n = edit.value.trim();
+                    saveState();
+                }
+                view.style.display = "inline";
+                edit.style.display = "none";
+                btn.innerText = "✎";
+            }
+        },
         editNote: (id) => {
             const btn = document.getElementById(`nt-btn-${id}`);
             const view = document.getElementById(`nt-view-${id}`);
@@ -249,7 +324,7 @@ const abstractLib = (type) => {
                 edit.focus();
                 btn.innerText = "Save Note";
                 btn.style.background = "var(--done)";
-                btn.style.color = "#064e3b";
+                btn.style.color = "#121212";
             } else {
                 const item = state[list].find(x => x.id === id);
                 if (item) {
@@ -257,6 +332,19 @@ const abstractLib = (type) => {
                     saveState();
                 }
             }
+        },
+        downloadItem: (id) => {
+            const item = state[done].find(x => x.id === id) || state[list].find(x => x.id === id);
+            if (!item) return;
+            const linksInfo = item.links.map((l, i) => `${i+1}. ${l.url} [${l.d ? 'Completed' : 'Pending'}]`).join('\n');
+            const content = `TITLE: ${item.n}\n` + "=".repeat(20) + `\n\nNOTES:\n${item.nt}\n\nLINKS:\n${linksInfo || 'No links available.'}`;
+            const blob = new Blob([content], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${item.n.replace(/\s+/g, '_')}_notes.txt`;
+            a.click();
+            URL.revokeObjectURL(url);
         },
         moveItem: (idx, dir) => {
             const newIdx = idx + dir;
@@ -284,33 +372,55 @@ const abstractLib = (type) => {
             const item = targetList.find(x => x.id === itemId);
             if(item && item.links[linkIdx]) { item.links[linkIdx].d = !item.links[linkIdx].d; saveState(); }
         },
-        delLink: (id, li, isDoneList) => {
-            const targetList = isDoneList ? state[done] : state[list];
-            const it = targetList.find(x => x.id === id);
-            it.links.splice(li, 1); saveState();
+        delLink: async (id, li, isDoneList) => {
+            const confirmed = await modalConfirmWrapper("Are you sure you want to delete this link?", "linkDelete");
+            if(confirmed) {
+                const targetList = isDoneList ? state[done] : state[list];
+                const it = targetList.find(x => x.id === id);
+                if (it) {
+                    it.links.splice(li, 1); 
+                    saveState(); 
+                }
+            }
         },
-        cancelItem: (id) => { state[list] = state[list].filter(x => x.id !== id); saveState(); },
+        cancelItem: async (id) => { 
+            const confirmed = await modalConfirmWrapper("Are you sure you want to delete this item?", type === 'sk' ? 'skills' : 'vault');
+            if(confirmed) {
+                state[list] = state[list].filter(x => x.id !== id); 
+                saveState(); 
+            }
+        },
         finish: (id) => { const i = state[list].findIndex(x => x.id === id); state[done].push(state[list].splice(i, 1)[0]); saveState(); },
         undo: (id) => { const i = state[done].findIndex(x => x.id === id); state[list].push(state[done].splice(i, 1)[0]); saveState(); },
         render: () => {
             const a = document.getElementById(activeCont), d = document.getElementById(doneCont);
-            if(!a || !d) return; a.innerHTML = ""; d.innerHTML = "";
+            if (!a || !d) return;
+
+            let activeHtml = "";
             state[list].forEach((item, index) => {
-                let lH = item.links.map((l, i) => `
+                let lH = item.links.map((l, i) => {
+                    return `
                     <div class="link-row ${l.d ? 'link-done' : ''}">
                         <span style="color:var(--acc); font-weight:bold; margin-right:5px;">${i+1}.</span>
-                        <a href="${l.url}" target="_blank">${l.url}</a>
+                        <span class="preview-link-btn" data-url="${l.url}" style="color:var(--acc); cursor:pointer; text-decoration:underline; font-size:0.85em; flex:1; text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${l.url}</span>
                         <div style="display:flex; gap:3px;">
                             <button class="btn-sm move-link-btn" data-id="${item.id}" data-idx="${i}" data-dir="-1" style="background:#475569; color:white;">↑</button>
                             <button class="btn-sm move-link-btn" data-id="${item.id}" data-idx="${i}" data-dir="1" style="background:#475569; color:white;">↓</button>
                             <button class="btn-sm btn-done toggle-link-btn" data-id="${item.id}" data-idx="${i}">${l.d ? 'Undo' : 'Done'}</button>
                             <button class="btn-sm btn-delete del-link-btn" data-id="${item.id}" data-idx="${i}">✕</button>
                         </div>
-                    </div>`).join("");
-                a.innerHTML += `
+                    </div>`;
+                }).join("");
+
+                activeHtml += `
                     <div class="card">
                         <div class="item-row">
-                            <span><b style="color:var(--acc)">#${index + 1}</b> ${item.n}</span>
+                            <span>
+                                <b style="color:var(--acc)">#${index + 1}</b> 
+                                <span id="ti-view-${item.id}">${item.n}</span>
+                                <input id="ti-edit-${item.id}" class="title-in-mini" style="display:none; width:auto; padding:2px 5px; margin:0; background:rgba(0,0,0,0.5); color:var(--acc); border:1px solid var(--acc); border-radius:4px;" value="${item.n}">
+                                <button id="ti-btn-${item.id}" class="btn-sm edit-title-btn" data-id="${item.id}" style="background:transparent; color:var(--acc); min-width:24px; padding:0; margin-left:5px;">✎</button>
+                            </span>
                             <div style="display:flex; gap:5px;">
                                 <button class="btn-sm move-item-btn" data-idx="${index}" data-dir="-1" style="background:var(--acc); color:#000">↑</button>
                                 <button class="btn-sm move-item-btn" data-idx="${index}" data-dir="1" style="background:var(--acc); color:#000">↓</button>
@@ -329,11 +439,28 @@ const abstractLib = (type) => {
                         </div>
                     </div>`;
             });
+            a.innerHTML = activeHtml;
+
+            // Render completed items
+            let doneHtml = "";
             state[done].forEach((item, index) => {
-                let lH = item.links.map((l, i) => `<div class="link-row ${l.d ? 'link-done' : ''}"><span style="color:var(--done); font-weight:bold; margin-right:5px;">${i+1}.</span><a href="${l.url}" target="_blank">${l.url}</a></div>`).join("");
-                d.innerHTML += `<div class="card completed-card"><b>#${index + 1} ${item.n} (Done)</b><p style="white-space:pre-wrap;">${item.nt}</p>${lH}<div class="btn-group"><button class="btn btn-reset undo-item-btn" data-id="${item.id}">Undo Mastery</button></div></div>`;
+                let lH = item.links.map((l, i) => `<div class="link-row ${l.d ? 'link-done' : ''}"><span style="color:var(--done); font-weight:bold; margin-right:5px;">${i+1}.</span><span class="preview-link-btn" data-url="${l.url}" style="color:var(--acc); cursor:pointer; text-decoration:underline;">${l.url}</span></div>`).join("");
+                doneHtml += `
+                    <div class="card completed-card">
+                        <div class="item-row">
+                            <b>#${index + 1} ${item.n} (Done)</b>
+                            <button class="btn-sm download-item-btn" data-id="${item.id}" style="background:#0ea5e9; color:white; width:auto; padding:0 10px;">Download Notes</button>
+                        </div>
+                        <p style="white-space:pre-wrap;">${item.nt}</p>
+                        ${lH}
+                        <div class="btn-group">
+                            <button class="btn btn-reset undo-item-btn" data-id="${item.id}">Undo Mastery</button>
+                        </div>
+                    </div>`;
             });
+            d.innerHTML = doneHtml;
         }
+
     };
 };
 
@@ -344,11 +471,28 @@ const trackerEngine = {
     addTask: () => { const v = document.getElementById('tIn').value; if(!v) return; state.tasks.push({id:Date.now(), n:v, d:false}); document.getElementById('tIn').value=""; saveState(); },
     toggle: (id) => { const t = state.tasks.find(x => x.id === id); if(t) { t.d = !t.d; saveState(); } },
     cancel: (id) => { state.tasks = state.tasks.filter(x => x.id !== id); saveState(); },
-    manualReset: () => {
-        if(confirm("WARNING: This will move all completed tasks back to pending for a new day. Proceed?")) {
+    manualReset: async () => {
+        const confirmed = await modalConfirmWrapper("WARNING: This will move all completed tasks back to pending for a new day. Proceed?", "trackerReset");
+        if(confirmed) {
             state.tasks.forEach(t => t.d = false);
             saveState();
         }
+    },
+    checkDailyReset: () => {
+        const today = new Date().toDateString();
+        if (state.lastDate && state.lastDate !== today) {
+            // New Day Protocol
+            console.log("New day detected. Resetting tasks...");
+            state.tasks.forEach(t => t.d = false);
+            state.lastDate = today;
+            saveState(); // Sync back immediately
+            return true;
+        }
+        if (!state.lastDate) {
+            state.lastDate = today;
+            saveState();
+        }
+        return false;
     },
     render: () => {
         const a=document.getElementById('tActive'), d=document.getElementById('tDone'); if(!a || !d) return; a.innerHTML=""; d.innerHTML="";
@@ -386,8 +530,42 @@ const budgetEngine = {
         state.budget[k].push({id: Date.now(), v: Number(a), dt: dtStr}); 
         document.getElementById('bAmt').value = ""; saveState(); 
     },
-    cancel: (id, key) => { if(!confirm("Delete this entry?")) return; state.budget[key] = state.budget[key].filter(x => x.id !== id); saveState(); },
-    hardReset: () => { const ck = budgetEngine.getK(); if(confirm(`Wipe current month entries?`)) { state.budget[ck] = []; saveState(); } },
+    cancel: async (id, key) => { 
+        const confirmed = await modalConfirmWrapper("Delete this entry?", "budgetDelete");
+        if(!confirmed) return; 
+        state.budget[key] = state.budget[key].filter(x => x.id !== id); 
+        saveState(); 
+    },
+    hardReset: async () => { 
+        const ck = budgetEngine.getK(); 
+        const confirmed = await modalConfirmWrapper(`Wipe current month entries?`, "budgetReset");
+        if(confirmed) { state.budget[ck] = []; saveState(); } 
+    },
+    downloadHistory: (key, format) => {
+        const logs = state.budget[key] || [];
+        if (logs.length === 0) { alert("No data to download for this month."); return; }
+        
+        let content = "";
+        let fileName = `budget_history_${key}`;
+        
+        if (format === 'csv') {
+            content = "Date,Amount\n" + logs.map(e => `"${e.dt}",${e.v}`).join("\n");
+            fileName += ".csv";
+        } else {
+            content = `BUDGET HISTORY: ${key}\n` + "=".repeat(30) + "\n" + 
+                      logs.map(e => `${e.dt}: ₹${e.v}`).join("\n") + 
+                      `\n\nTotal Spent: ₹${logs.reduce((s, e) => s + e.v, 0)}`;
+            fileName += ".txt";
+        }
+        
+        const blob = new Blob([content], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+    },
     render: () => {
         const ck = budgetEngine.getK(); 
         if (!state.bLimit[ck]) {
@@ -402,7 +580,17 @@ const budgetEngine = {
         const select = document.getElementById('hSelect'); if(select) select.innerHTML = `<option value="">-- Select Month --</option>` + hKeys.map(k => `<option value="${k}">${k}</option>`).join("");
     },
     viewHistory: (key) => {
-        const display = document.getElementById('hDisplay'); if(!key) { display.innerHTML = ""; return; }
+        const display = document.getElementById('hDisplay');
+        const toolbar = document.getElementById('budgetDownloadToolbar');
+        if(!key) { 
+            display.innerHTML = ""; 
+            if(toolbar) toolbar.style.display = 'none';
+            return; 
+        }
+        if(toolbar) {
+            toolbar.style.display = 'flex';
+            toolbar.dataset.key = key; // Store key for download button
+        }
         const logs = state.budget[key] || []; const total = logs.reduce((s, e) => s + e.v, 0); const limit = state.bLimit[key] || 3000; const remaining = limit - total;
         display.innerHTML = `<div class="card" style="border: 1px solid var(--acc);"><h3 style="color: var(--acc); margin:0 0 10px 0;">Summary: ${key}</h3><p>Monthly Limit: ₹${limit}</p><p>Total Spent: <b>₹${total}</b></p><p>Remaining: <b style="color: ${remaining < 0 ? '#ef4444' : 'white'}">₹${remaining}</b></p><button id="historyDetailsBtn" class="btn" style="background:#0ea5e9; color:white; width:100%; margin-top:10px;">Details</button></div>`;
         document.getElementById('historyDetailsBtn').addEventListener('click', () => budgetEngine.viewFullHistory(key));
@@ -419,11 +607,40 @@ const godEngine = {
     finish: (id) => { const i = state.god.findIndex(x => x.id === id); state.godDone.push(state.god.splice(i, 1)[0]); saveState(); },
     undo: (id) => { const i = state.godDone.findIndex(x => x.id === id); state.god.push(state.godDone.splice(i, 1)[0]); saveState(); },
     edit: (id) => { const i = state.god.findIndex(x => x.id === id); const p = state.god.splice(i, 1)[0]; document.getElementById('gIn').value = p.t; saveState(); },
-    delete: (id, isDone) => { const list = isDone ? 'godDone' : 'god'; state[list] = state[list].filter(x => x.id !== id); saveState(); },
+    delete: async (id, isDone) => { 
+        const confirmed = await modalConfirmWrapper("Delete this principle?", "godDelete");
+        if(!confirmed) return;
+        const list = isDone ? 'godDone' : 'god'; 
+        state[list] = state[list].filter(x => x.id !== id); 
+        saveState(); 
+    },
+    downloadItem: (id) => {
+        const item = state.godDone.find(x => x.id === id) || state.god.find(x => x.id === id);
+        if (!item) return;
+        const content = `GOD MODE PRINCIPLE:\n` + "=".repeat(20) + `\n\n${item.t}`;
+        const blob = new Blob([content], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const shortName = item.t.substring(0, 20).replace(/\s+/g, '_');
+        a.download = `principle_${shortName}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+    },
     render: () => {
         const a = document.getElementById('gActive'), d = document.getElementById('gDone');
         if(a) a.innerHTML = state.god.map(p => `<div class="card"><pre style="white-space:pre-wrap; font-family:inherit;">${p.t}</pre><div class="btn-group"><button class="btn btn-done finish-god-btn" data-id="${p.id}">Achieved</button><button class="btn btn-reset edit-god-btn" data-id="${p.id}">Edit</button><button class="btn btn-delete del-god-btn" data-id="${p.id}" data-done="false">✕</button></div></div>`).reverse().join("");
-        if(d) d.innerHTML = state.godDone.map(p => `<div class="card completed-card"><pre style="white-space:pre-wrap; font-family:inherit;">${p.t}</pre><div class="btn-group"><button class="btn btn-reset undo-god-btn" data-id="${p.id}">Undo</button><button class="btn btn-delete del-god-btn" data-id="${p.id}" data-done="true">Delete</button></div></div>`).reverse().join("");
+        if(d) d.innerHTML = state.godDone.map(p => `
+            <div class="card completed-card">
+                <div class="item-row">
+                    <pre style="white-space:pre-wrap; font-family:inherit; flex:1;">${p.t}</pre>
+                    <button class="btn-sm download-god-btn" data-id="${p.id}" style="background:#0ea5e9; color:white; width:auto; padding:0 10px; margin-left:10px;">Download</button>
+                </div>
+                <div class="btn-group" style="margin-top:10px;">
+                    <button class="btn btn-reset undo-god-btn" data-id="${p.id}">Undo</button>
+                    <button class="btn btn-delete del-god-btn" data-id="${p.id}" data-done="true">Delete</button>
+                </div>
+            </div>`).reverse().join("");
     }
 };
 
@@ -512,8 +729,11 @@ document.body.addEventListener('click', (e) => {
     };
     
     if (target.classList.contains('move-link-btn')) {
+        const dir = Number(target.dataset.dir);
+        // Flash the link row immediately on click — before any re-render
+        flashElement(target.closest('.link-row'), dir);
         const id = Number(target.dataset.id);
-        getEngine(id).moveLink(id, Number(target.dataset.idx), Number(target.dataset.dir));
+        getEngine(id).moveLink(id, Number(target.dataset.idx), dir);
     }
     if (target.classList.contains('toggle-link-btn')) {
         const id = Number(target.dataset.id);
@@ -524,16 +744,25 @@ document.body.addEventListener('click', (e) => {
         getEngine(id).delLink(id, Number(target.dataset.idx), false);
     }
     if (target.classList.contains('move-item-btn')) {
-        // Need to find which list it's in.
+        const dir = Number(target.dataset.dir);
         const idx = Number(target.dataset.idx);
-        // This one is tricky with index only. Let's use parent container.
+        // Flash the card immediately on click — before any re-render
+        flashElement(target.closest('.card'), dir);
         const section = target.closest('section');
-        if (section.id === 'skills') engineSkills.moveItem(idx, Number(target.dataset.dir));
-        else engineVault.moveItem(idx, Number(target.dataset.dir));
+        if (section.id === 'skills') engineSkills.moveItem(idx, dir);
+        else engineVault.moveItem(idx, dir);
     }
     if (target.classList.contains('edit-note-btn')) {
         const id = Number(target.dataset.id);
         getEngine(id).editNote(id);
+    }
+    if (target.classList.contains('edit-title-btn')) {
+        const id = Number(target.dataset.id);
+        getEngine(id).editName(id);
+    }
+    if (target.classList.contains('download-item-btn')) {
+        const id = Number(target.dataset.id);
+        getEngine(id).downloadItem(id);
     }
     if (target.classList.contains('finish-item-btn')) {
         const id = Number(target.dataset.id);
@@ -549,6 +778,22 @@ document.body.addEventListener('click', (e) => {
         if (state.skillsDone.some(x => x.id === id)) engineSkills.undo(id);
         else engineVault.undo(id);
     }
+
+    // Link Preview Popup logic
+    if (target.classList.contains('preview-link-btn')) {
+        const url = target.dataset.url;
+        const popup = document.getElementById('linkPreviewPopup');
+        const textEl = document.getElementById('previewUrlText');
+        const openBtn = document.getElementById('openLinkBtn');
+        
+        textEl.innerText = url;
+        openBtn.href = url;
+        popup.style.display = 'flex';
+    }
+    
+    if (target.id === 'closePreviewBtn' || target.id === 'linkPreviewPopup') {
+        document.getElementById('linkPreviewPopup').style.display = 'none';
+    }
     
     // Budget
     if (target.classList.contains('cancel-budget-btn')) budgetEngine.cancel(Number(target.dataset.id), target.dataset.key);
@@ -558,6 +803,7 @@ document.body.addEventListener('click', (e) => {
     if (target.classList.contains('edit-god-btn')) godEngine.edit(Number(target.dataset.id));
     if (target.classList.contains('del-god-btn')) godEngine.delete(Number(target.dataset.id), target.dataset.done === 'true');
     if (target.classList.contains('undo-god-btn')) godEngine.undo(Number(target.dataset.id));
+    if (target.classList.contains('download-god-btn')) godEngine.downloadItem(Number(target.dataset.id));
 });
 
 document.body.addEventListener('keydown', (e) => {
@@ -705,7 +951,37 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('addExpenseBtn').addEventListener('click', () => budgetEngine.log());
     document.getElementById('resetBudgetBtn').addEventListener('click', () => budgetEngine.hardReset());
     document.getElementById('hSelect').addEventListener('change', (e) => budgetEngine.viewHistory(e.target.value));
-    document.getElementById('authorizeGodBtn').addEventListener('click', () => godEngine.authorize());
+    document.getElementById('authorizeGodBtn').addEventListener('click', () => {
+        godEngine.authorize();
+        godModeDirty = false; // Reset on save
+    });
+    document.getElementById('gIn').addEventListener('input', () => {
+        godModeDirty = true;
+    });
+
+    // Budget History Download
+    document.getElementById('downloadMonthlyBudgetBtn').addEventListener('click', () => {
+        const toolbar = document.getElementById('budgetDownloadToolbar');
+        const format = document.getElementById('budgetDownloadFormat').value;
+        if (toolbar.dataset.key) {
+            budgetEngine.downloadHistory(toolbar.dataset.key, format);
+        }
+    });
+
+    // Custom Modal Actions
+    document.getElementById('modalConfirmBtn').addEventListener('click', () => handleModalAction(true));
+    document.getElementById('modalCancelBtn').addEventListener('click', () => handleModalAction(false));
+    
+    // Close modal on escape key
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.getElementById('customConfirmModal').style.display === 'flex') {
+            handleModalAction(false);
+        }
+    });
+
+    // Custom Modal Actions
+    document.getElementById('modalConfirmBtn').addEventListener('click', () => handleModalAction(true));
+    document.getElementById('modalCancelBtn').addEventListener('click', () => handleModalAction(false));
 
     // Import/Export
     // Home Actions (Import/Export)
@@ -735,4 +1011,45 @@ window.addEventListener('DOMContentLoaded', () => {
         }
         lastScrollY = window.scrollY;
     });
+
+});
+
+// --- INITIALIZE AUTH AFTER EVERYTHING IS LOADED ---
+onAuthStateChanged(auth, (user) => {
+    clearStatus();
+    if (user) {
+        currentUser = user;
+        showView('todo-view');
+        if (navEngine) navEngine.switch('home', document.getElementById('nav-home'));
+        setupFirestoreSync(user.uid);
+        updateProfileUI(user);
+    } else {
+        currentUser = null;
+        showView('auth-view');
+        state = {
+            tasks: [],
+            skills: [],
+            skillsDone: [],
+            vault: [],
+            vaultDone: [],
+            budget: {}, 
+            bLimit: {},
+            bRoll: true,
+            god: [],
+            godDone: [],
+            lastDate: "",
+            appTitle: "DISCIPLINE DASHBOARD",
+            confirmPrefs: {
+                skills: true,
+                vault: true,
+                trackerReset: true,
+                budgetReset: true,
+                godDelete: true,
+                linkDelete: true
+            }
+        };
+        renderAll();
+        if (unsubscribe) unsubscribe();
+        document.querySelectorAll('input[type="file"]').forEach(input => input.value = "");
+    }
 });
